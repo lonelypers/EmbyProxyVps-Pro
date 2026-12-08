@@ -4,9 +4,12 @@
 >
 > **本仓库为公开部署版**：`server.js` 为薄入口 + `server.jsc`（V8 字节码）+ `core.node`（原生核心），三重代码保护，源码不可阅读、不可修改；需要源码/二开请走私有渠道。
 
+### v2.3.3 更新
+
+- 修复部分播放器自动补 `/emby` 时，与节点 target 已带的 `/emby` 重复拼成 `/emby/emby/...` 导致播放失败；优先去重，失败回退原始拼接，兼容会补和不会补前缀两类播放器。
+
 ### v2.3.2 更新
 
-- 修复部分播放器自动补 `/emby` 时，与节点 target 已带的 `/emby` 重复拼成 `/emby/emby/...` 导致播放失败；兼容会补和不会补前缀两类播放器。
 - 同步 TG Persona 2.9.8 保活协议：新增 8 套真实客户端身份模板（SenPlayer / EPlayerX / Forward / Rex / Hills / Yamby / CapyPlayer / Lenna）与真机设备库，按客户端校验 Device 代号与 Hills Android 版本锁。
 - PlaybackInfo 补 `DeviceProfile` 与 DirectPlay/DirectStream/Transcoding 能力声明；三件套按 client 分流：SenPlayer 长查询、Hills 完整 auth query、其余客户端不带 query。
 - 会话体补 `PlaybackStartTimeTicks`、音字幕轨、`VolumeLevel=100`、`IsMuted=false`、`RepeatMode=RepeatNone`；心跳改为 10 秒计划，支持起播缓冲、偶发丢拍、严格单调。
