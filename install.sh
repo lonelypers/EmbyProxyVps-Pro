@@ -148,6 +148,10 @@ say "正在从 GitHub 拉取最新版程序文件（字节码核心 / 原生核�
 for f in server.js server.jsc core.node panel.html updater.js VERSION; do
   github_download "$GITHUB_RAW/$f" "$f.tmp" || true
 done
+mkdir -p demo
+for f in 1.jpg 2.mp4; do
+  github_download "$GITHUB_RAW/demo/$f" "demo/$f.tmp" || true
+done
 if [ -s server.js.tmp ] && [ -s server.jsc.tmp ] && [ -s core.node.tmp ] && [ -s panel.html.tmp ] && [ -s updater.js.tmp ] && [ -s VERSION.tmp ]; then
   mv -f server.js.tmp server.js
   mv -f server.jsc.tmp server.jsc
@@ -155,15 +159,22 @@ if [ -s server.js.tmp ] && [ -s server.jsc.tmp ] && [ -s core.node.tmp ] && [ -s
   mv -f panel.html.tmp panel.html
   mv -f updater.js.tmp updater.js
   mv -f VERSION.tmp VERSION
+  if [ -s demo/1.jpg.tmp ] && [ -s demo/2.mp4.tmp ]; then
+    mv -f demo/1.jpg.tmp demo/1.jpg
+    mv -f demo/2.mp4.tmp demo/2.mp4
+  else
+    rm -f demo/1.jpg.tmp demo/2.mp4.tmp
+    warn "演示素材下载失败，面板仍可使用，但登录页/总览演示卡会缺少画面"
+  fi
   say "已更新到最新版（覆盖旧文件，配置与节点数据不受影响）"
 else
-  rm -f server.js.tmp server.jsc.tmp core.node.tmp panel.html.tmp updater.js.tmp VERSION.tmp
-  die "GitHub 下载失败。请检查服务器网络，或把 server.js / server.jsc / core.node / panel.html / updater.js / VERSION 与 install.sh 放在同一目录再运行"
+  rm -f server.js.tmp server.jsc.tmp core.node.tmp panel.html.tmp updater.js.tmp VERSION.tmp demo/1.jpg.tmp demo/2.mp4.tmp
+  die "GitHub 下载失败。请检查服务器网络，或把 server.js / server.jsc / core.node / panel.html / updater.js / VERSION / demo 与 install.sh 放在同一目录再运行"
 fi
 if ! head -c 4 core.node | od -An -tx1 | grep -q '7f 45 4c 46'; then
   die "core.node 不是有效二进制（下载不完整或架构不符）"
 fi
-say "程序文件就绪：$INSTALL_DIR/server.js + server.jsc + core.node + panel.html + updater.js + VERSION"
+say "程序文件就绪：$INSTALL_DIR/server.js + server.jsc + core.node + panel.html + updater.js + VERSION + demo"
 
 # ---------- 3.5 安装运行时依赖 bytenode（字节码加载器） ----------
 say "正在安装运行时依赖 bytenode@2.1.0（可能需要 10-30 秒）..."
