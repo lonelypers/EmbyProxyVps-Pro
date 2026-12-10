@@ -139,6 +139,11 @@ else
   say "Node.js v$NODE_VER 就绪：$NODE_BIN"
 fi
 NODE_BIN_DIR=$(dirname "$NODE_BIN")
+# 新版本观看状态强依赖内置 SQLite，不再回退 JSON；Node 必须能加载 node:sqlite。
+if ! NODE_NO_WARNINGS=1 "$NODE_BIN" -e "require('node:sqlite')" >/dev/null 2>&1; then
+  die "当前 Node 不支持 node:sqlite（$($NODE_BIN -v 2>/dev/null)），请使用脚本下载的 v$NODE_VER"
+fi
+say "Node 内置 SQLite 检查通过"
 
 # ---------- 3. 准备目录与程序文件 ----------
 mkdir -p "$INSTALL_DIR/data"

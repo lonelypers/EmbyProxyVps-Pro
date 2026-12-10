@@ -1663,11 +1663,6 @@
                 <div style="font-size:12px;color:var(--text-sec);margin-top:6px;">仅对 http:// 目标生效；指定地址族连接失败时自动回退另一族。</div>
             </div>
             <div class="field">
-                <label>用户组分享（可选，逗号分隔英文/数字）</label>
-                <input type="text" id="rtShareUsers" placeholder="如 1,2 或 user1,user2">
-                <div style="font-size:12px;color:var(--text-sec);margin-top:6px;">填写后节点一分为二：访客 A 访问 /前缀/1，访客 B 访问 /前缀/2，观看历史按组分别记录互不串档。</div>
-            </div>
-            <div class="field">
                 <label>节点图标（可选，离歌图标库，可在设置中更换）</label>
                 <input type="text" id="rtIconSearch" placeholder="搜索图标名称，如 Alpha / Emby / Disney..." oninput="renderIconGrid(this.value)">
                 <div class="icon-grid" id="iconGrid"></div>
@@ -1754,7 +1749,7 @@
 <div id="watchModal" class="modal-mask">
     <div class="modal-box" style="max-width:720px;">
         <div class="modal-head">
-            <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg> 观看历史（用户组）</h2>
+            <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg> 观看状态（按节点 / 子用户）</h2>
             <button class="modal-close" onclick="closeWatchHistory()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         </div>
         <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
@@ -1782,6 +1777,7 @@
         <div style="display:flex; gap:8px; margin-bottom:16px; border-bottom:1px solid var(--border); padding-bottom:12px;">
             <button class="acc-tab on" id="accTabMe" onclick="switchAccTab('me')">我</button>
             <button class="acc-tab" id="accTabSub" onclick="switchAccTab('sub')">订阅者管理</button>
+            <button class="acc-tab" id="accTabUsers" onclick="switchAccTab('users')">子用户</button>
         </div>
         <div id="accTabMeBody">
             <div id="accRole" style="font-size:13px; color:var(--text-sec); margin-bottom:14px;">当前角色：加载中</div>
@@ -1907,6 +1903,33 @@
                 <button class="btn-submit" onclick="addSub()" style="padding:11px 18px;">添加</button>
             </div>
             <div id="subList"></div>
+        </div>
+        <div id="accTabUsersBody" style="display:none;">
+            <div style="font-size:13px;color:var(--text-sec);margin-bottom:12px;line-height:1.7;">给朋友创建播放器子账号。播放器用这里的用户名/密码登录，代理会自动换成节点配置的上游 Emby 账号，并按子用户分别记录观看进度和历史。<br><b style="color:var(--accent);">前提：节点编辑里已填上游 Emby 账号和密码（原“保活账号”，现同时用于子用户登录）。</b></div>
+            <div class="field">
+                <label>登录用户名</label>
+                <input id="suUsername" placeholder="如 alice（2-32 位，不能含空格/斜杠）">
+            </div>
+            <div class="field">
+                <label>显示名称（可选）</label>
+                <input id="suName" placeholder="播放器里显示的名字">
+            </div>
+            <div class="field">
+                <label>登录密码</label>
+                <input id="suPassword" type="password" placeholder="至少 4 位">
+            </div>
+            <div class="field">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;">
+                    <label style="margin:0;">绑定节点（可多选）</label>
+                    <button type="button" class="btn-ghost" style="font-size:12px;padding:4px 10px;" onclick="toggleAllSubPrefixes()">全选 / 清空</button>
+                </div>
+                <div id="suPrefixList" style="max-height:180px;overflow:auto;border:1px solid var(--border);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;background:var(--bg);">
+                    <div class="empty" style="padding:8px;">加载中...</div>
+                </div>
+                <div style="font-size:12px;color:var(--text-sec);margin-top:6px;">选中多个节点会为同一用户名分别创建一份子用户，登录后各自隔离观看进度。</div>
+            </div>
+            <button class="btn-submit" onclick="addSubUser()" style="width:100%; padding:11px 18px; margin-bottom:14px;">创建子用户</button>
+            <div id="suList"></div>
         </div>
     </div>
 </div>
@@ -2935,12 +2958,15 @@ function openRexLink() {
 function closeRexModal() { $('rexModal').style.display = 'none'; }
 
 function switchAccTab(tab) {
-    const me = tab === 'me';
+    const me = tab === 'me', sub = tab === 'sub', users = tab === 'users';
     $('accTabMe').classList.toggle('on', me);
-    $('accTabSub').classList.toggle('on', !me);
+    $('accTabSub').classList.toggle('on', sub);
+    $('accTabUsers').classList.toggle('on', users);
     $('accTabMeBody').style.display = me ? 'block' : 'none';
-    $('accTabSubBody').style.display = me ? 'none' : 'block';
-    if (!me) loadSubs();
+    $('accTabSubBody').style.display = sub ? 'block' : 'none';
+    $('accTabUsersBody').style.display = users ? 'block' : 'none';
+    if (sub) loadSubs();
+    if (users) loadSubUsers();
 }
 
 function toggleCfg() {
@@ -3021,7 +3047,7 @@ function renderRoutes() {
       : '';
     const netLabel = r.v6 === 'v6' ? 'V6' : (r.v6 === 'v4' ? 'V4' : '全局');
     const kaLabel = r.kaDurationMode === 'quota' ? ('配额 ' + (parseInt(r.kaQuotaDays, 10) || 28) + '天/' + (parseInt(r.kaQuotaMinutes, 10) || 10) + '分') : ('保活 ' + (parseFloat(r.kaDays) || 3) + '天');
-    const subline = `${modeLabelShort(r.mode)} · ${netLabel}${r.kaEnabled ? ' · ' + kaLabel : ''}`;
+    const subline = `${modeLabelShort(r.mode)} · ${netLabel}${r.kaEnabled ? ' · ' + kaLabel : ''}${r.historyCount ? ' · 记录 ' + r.historyCount : ''}`;
     const adminBtns = isAdmin
       ? `<button class="btn-edit" onclick="editRoute('${escapeHtml(r.prefix)}')">${I.pencil} 编辑</button>
          <button class="btn-del" onclick="delRoute('${escapeHtml(r.prefix)}')">${I.trash} 删除</button>`
@@ -3096,6 +3122,7 @@ function renderRoutes() {
       <div class="card-footer">
         ${isAdmin ? `<button class="btn-dns" onclick="kaNodeRun('${escapeHtml(r.prefix)}')" title="立即开始后台观看">${I.bolt} 后台观看</button>` : ''}
         ${isAdmin ? `<button class="btn-dns" onclick="rexImport('${escapeHtml(r.prefix)}')" title="生成 Rex 一键导入链接">${I.box} Rex导入</button>` : ''}
+        ${isAdmin ? `<button class="btn-dns" onclick="clearNodeHistory('${escapeHtml(r.prefix)}')" title="清空该节点本地观看记录（${r.historyCount || 0} 条）">${I.trash} 清空记录</button>` : ''}
         <button class="btn-dns" onclick="copyTxt('${entryUrl(escapeHtml(r.prefix))}')" title="复制入口链接">${I.copy} 复制</button>
         ${adminBtns}
       </div>
@@ -3307,7 +3334,6 @@ function openNodeModal(prefix) {
   $('rtPrefix').value = '';
   $('rtMode').value = 'off';
   $('rtNetPref').value = 'auto';
-  $('rtShareUsers').value = '';
   $('rtCache').classList.remove('on');
   $('rtRelayMedia').classList.add('on');
   $('rtDlTrick').classList.remove('on');
@@ -3357,7 +3383,6 @@ function openNodeModal(prefix) {
         $('rtKaUaTemplates').value = kt.filter(x => x !== '@inherit-fake').join('\n');
         if (kt.length) toggleKaUa(); // 已有模板时自动展开，便于查看/微调
       }
-      $('rtShareUsers').value = r.shareUsers || '';
       selectedIcon = r.icon || '';
       if (selectedIcon) $('rtIconSearch').value = selectedIcon;
       refreshIconPicker();
@@ -3435,7 +3460,6 @@ $('addForm').addEventListener('submit', async (e) => {
       kaQuotaDays: parseInt($('rtKaQuotaDays').value, 10) || 28,
       kaQuotaMinutes: parseInt($('rtKaQuotaMinutes').value, 10) || 10,
       kaCapWindows: kaParseWindowsInput($('rtKaCapWindows').value),
-      shareUsers: $('rtShareUsers').value.trim(),
     };
     await api('/api/routes', { method: 'POST', body: JSON.stringify(body) });
     toast(I.check + ' 节点已保存');
@@ -3446,10 +3470,10 @@ $('addForm').addEventListener('submit', async (e) => {
 });
 
 async function delRoute(prefix) {
-  if (!confirm('确定删除节点 /' + prefix + ' ？')) return;
+  if (!confirm('确定删除节点 /' + prefix + ' ？\n该节点的本地观看记录也会一并清空。')) return;
   try {
-    await api('/api/routes?prefix=' + encodeURIComponent(prefix), { method: 'DELETE' });
-    toast(I.check + ' 已删除');
+    const d = await api('/api/routes?prefix=' + encodeURIComponent(prefix), { method: 'DELETE' });
+    toast(I.check + ' 已删除' + (d && d.removedHistory ? '，清理 ' + d.removedHistory + ' 条记录' : ''));
     loadRoutes();
   } catch (e) { toast(I.warn + ' 删除失败'); }
 }
@@ -3537,6 +3561,104 @@ async function delSub(pw) {
   } catch (e) { toast(I.warn + ' 删除失败'); }
 }
 
+/* ============ 子用户（播放器登录） ============ */
+function renderSubUserPrefixOptions(prefixes) {
+  const box = $('suPrefixList');
+  if (!box) return;
+  const checked = new Set([...box.querySelectorAll('input[type="checkbox"]:checked')].map(x => x.value));
+  const list = prefixes && prefixes.length ? prefixes : routes.map(r => r.prefix).filter(Boolean);
+  box.innerHTML = list.length
+    ? list.map(p => `<label style="display:flex;align-items:center;gap:8px;padding:5px 7px;border-radius:7px;cursor:pointer;font-size:13px;color:var(--text);"><input type="checkbox" value="${escapeHtml(p)}" ${checked.has(p) ? 'checked' : ''} style="accent-color:var(--accent);width:16px;height:16px;cursor:pointer;"><span>/${escapeHtml(p)}</span></label>`).join('')
+    : '<div class="empty" style="padding:8px;">请先创建节点</div>';
+}
+
+function toggleAllSubPrefixes() {
+  const box = $('suPrefixList');
+  if (!box) return;
+  const boxes = [...box.querySelectorAll('input[type="checkbox"]')];
+  const allOn = boxes.length && boxes.every(x => x.checked);
+  boxes.forEach(x => { x.checked = !allOn; });
+}
+
+async function loadSubUsers() {
+  if (role !== 'admin') {
+    if ($('suList')) $('suList').innerHTML = '<div class="empty">子用户功能仅管理员可用</div>';
+    return;
+  }
+  try {
+    const data = await api('/api/subusers');
+    const list = data.subUsers || [];
+    renderSubUserPrefixOptions(data.prefixes || []);
+    $('suList').innerHTML = list.length === 0
+      ? '<div class="empty">暂无子用户</div>'
+      : list.map(u => {
+          const enabled = u.enabled !== false;
+          const name = escapeHtml(u.name || u.username);
+          const uname = escapeHtml(u.username);
+          const id = encodeURIComponent(u.id);
+          return `<div class="sub-item" style="align-items:flex-start; gap:10px; flex-wrap:wrap;">
+            <div style="min-width:0; flex:1;">
+              <div style="font-size:13px; font-weight:600; color:var(--text);">${name} <span style="font-family:monospace;font-weight:400;color:var(--text-sec);">@${uname}</span></div>
+              <div style="font-size:12px;color:var(--text-sec);margin-top:3px;">节点 /${escapeHtml(u.prefix)} · ${enabled ? '<span style="color:#34c759;">已启用</span>' : '<span style="color:#ff3b30;">已停用</span>'}${u.lastLogin ? ' · 最近登录 ' + new Date(u.lastLogin).toLocaleString() : ''}</div>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button class="btn-ghost" style="padding:6px 10px;font-size:12px;" onclick="resetSubUserPass('${id}')">重设密码</button>
+              <button class="btn-ghost" style="padding:6px 10px;font-size:12px;" onclick="toggleSubUser('${id}', ${enabled ? '0' : '1'})">${enabled ? '停用' : '启用'}</button>
+              <button class="btn-del" style="padding:6px 10px;font-size:12px;" onclick="delSubUser('${id}')">${I.trash} 删除</button>
+            </div>
+          </div>`;
+        }).join('');
+  } catch (e) { $('suList').innerHTML = '<div class="empty">加载失败</div>'; }
+}
+
+async function addSubUser() {
+  if (role !== 'admin') return toast(I.warn + ' 仅管理员可操作');
+  const username = $('suUsername').value.trim();
+  const name = $('suName').value.trim();
+  const password = $('suPassword').value;
+  const prefixes = [...document.querySelectorAll('#suPrefixList input[type="checkbox"]:checked')].map(x => x.value);
+  if (!username || !password) return toast(I.warn + ' 请填写用户名和密码');
+  if (!prefixes.length) return toast(I.warn + ' 请至少选择一个节点');
+  try {
+    const d = await api('/api/subusers', { method: 'POST', body: JSON.stringify({ action: 'add', username, name, password, prefixes }) });
+    if (!d.success) return toast(I.warn + ' ' + (d.error || '创建失败'));
+    $('suUsername').value = ''; $('suName').value = ''; $('suPassword').value = '';
+    const skipped = Array.isArray(d.skipped) ? d.skipped : [];
+    toast(I.check + ' 子用户已创建 ' + (d.created ? d.created.length : 0) + ' 个节点' + (skipped.length ? '，跳过 ' + skipped.length + ' 个' : ''));
+    loadSubUsers();
+  } catch (e) { toast(I.warn + ' 创建失败'); }
+}
+
+async function delSubUser(id) {
+  if (!confirm('删除该子用户？已登录的设备会被拒绝，他的本地观看记录也会一并删除。')) return;
+  try {
+    const d = await api('/api/subusers', { method: 'POST', body: JSON.stringify({ action: 'del', id: decodeURIComponent(id) }) });
+    if (!d.success) return toast(I.warn + ' ' + (d.error || '删除失败'));
+    toast(I.check + ' 子用户已删除' + (d.removedHistory ? '，清理 ' + d.removedHistory + ' 条记录' : ''));
+    loadSubUsers();
+    if (activeView === 'nodes') loadRoutes(true);
+  } catch (e) { toast(I.warn + ' 删除失败'); }
+}
+
+async function toggleSubUser(id, enabled) {
+  try {
+    const d = await api('/api/subusers', { method: 'POST', body: JSON.stringify({ action: 'update', id: decodeURIComponent(id), enabled: !!enabled }) });
+    if (!d.success) return toast(I.warn + ' ' + (d.error || '操作失败'));
+    loadSubUsers();
+  } catch (e) { toast(I.warn + ' 操作失败'); }
+}
+
+async function resetSubUserPass(id) {
+  const password = prompt('输入新密码（至少 4 位）');
+  if (!password) return;
+  try {
+    const d = await api('/api/subusers', { method: 'POST', body: JSON.stringify({ action: 'update', id: decodeURIComponent(id), password }) });
+    if (!d.success) return toast(I.warn + ' ' + (d.error || '修改失败'));
+    toast(I.check + ' 密码已重设');
+    loadSubUsers();
+  } catch (e) { toast(I.warn + ' 修改失败'); }
+}
+
 /* ============ 统计 ============ */
 let trendChart = null, nodeChart = null;
 
@@ -3620,10 +3742,10 @@ async function loadWatchHistory() {
     gSel.innerHTML = '<option value="">全部用户组</option>' + Object.keys(groups).sort().map(k => '<option value="' + escapeHtml(k.split('/')[1]) + '">' + escapeHtml(k.split('/')[1]) + '（/' + escapeHtml(k.split('/')[0]) + '）</option>').join('');
     if (gCur) gSel.value = gCur;
     if (list.length === 0) {
-      $('watchList').innerHTML = '<div class="empty" style="padding:24px;">暂无观看记录（用户组分享节点播放后自动记录）</div>';
+      $('watchList').innerHTML = '<div class="empty" style="padding:24px;">暂无观看状态（用户组分享节点播放后自动记录）</div>';
       return;
     }
-    const kindTxt = { play: ['开始播放', '#ff9500'], playing: ['会话开始', '#0071e3'], progress: ['进度更新', '#5856d6'], stop: ['停止播放', '#34c759'] };
+    const kindTxt = { playing: ['播放中', '#0071e3'], play: ['开始播放', '#ff9500'], progress: ['观看进度', '#5856d6'], stop: ['已停止', '#34c759'], played: ['已看完', '#34c759'], unplayed: ['已取消看完', '#8e8e93'] };
     $('watchList').innerHTML = '<table style="width:100%; border-collapse:collapse; font-size:13px;">' +
       '<thead><tr style="color:var(--text-sec); text-align:left;"><th style="padding:8px; border-bottom:1px solid var(--border);">时间</th><th style="padding:8px; border-bottom:1px solid var(--border);">节点</th><th style="padding:8px; border-bottom:1px solid var(--border);">用户组</th><th style="padding:8px; border-bottom:1px solid var(--border);">类型</th><th style="padding:8px; border-bottom:1px solid var(--border);">内容</th><th style="padding:8px; border-bottom:1px solid var(--border);">进度位置</th></tr></thead>' +
       '<tbody>' + list.map(h => '<tr>' +
@@ -3636,12 +3758,27 @@ async function loadWatchHistory() {
         '</tr>').join('') + '</tbody></table>';
   } catch (e) { $('watchList').innerHTML = '<div class="empty" style="padding:24px; color:#ff3b30;">读取失败</div>'; }
 }
-async function clearWatchHistory() {
-  if (!confirm('确定清空全部观看历史？')) return;
+async function clearNodeHistory(prefix) {
+  if (role !== 'admin') return toast(I.warn + ' 仅管理员可操作');
+  const r = routes.find(x => x.prefix === prefix);
+  const count = r && r.historyCount ? r.historyCount : 0;
+  if (!confirm('确定清空 /' + prefix + ' 的本地观看记录（' + count + ' 条）？\n子用户的继续观看、播放进度和已看状态会一起清空，上游 Emby 账号不受影响。')) return;
   try {
-    await api('/api/history', { method: 'DELETE' });
-    toast(I.check + ' 已清空');
+    const d = await api('/api/history?prefix=' + encodeURIComponent(prefix), { method: 'DELETE' });
+    if (!d || d.success === false) return toast(I.warn + ' ' + ((d && d.error) || '清空失败'));
+    toast(I.check + ' 已清空 ' + (d.removed || 0) + ' 条记录');
+    loadRoutes(true);
+    if ($('watchModal').style.display === 'flex') loadWatchHistory();
+  } catch (e) { toast(I.warn + ' 清空失败'); }
+}
+async function clearWatchHistory() {
+  const prefix = $('whPrefix').value;
+  if (!confirm(prefix ? ('确定清空 /' + prefix + ' 的本地观看记录？') : '确定清空全部观看历史？')) return;
+  try {
+    const d = await api('/api/history' + (prefix ? '?prefix=' + encodeURIComponent(prefix) : ''), { method: 'DELETE' });
+    toast(I.check + ' 已清空' + (d && d.removed ? ' ' + d.removed + ' 条' : ''));
     loadWatchHistory();
+    if (prefix) loadRoutes(true);
   } catch (e) { toast(I.warn + ' 清空失败'); }
 }
 $('watchModal').addEventListener('click', (e) => { if (e.target === $('watchModal')) closeWatchHistory(); });
