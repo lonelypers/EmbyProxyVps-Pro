@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// EmbyProxy VPS Pro v2.3.5 — 薄入口：加载固定 Node 22.23.2 编译的字节码核心
+// EmbyProxy VPS Pro v2.3.6 — 薄入口：加载固定 Node 22.23.2 编译的字节码核心
 //
 // 运行前修复（不修改 server.jsc）：
 // 1) 回源时 X-Forwarded-Host 必须等于源站 Host，不能是反代自身域名；
