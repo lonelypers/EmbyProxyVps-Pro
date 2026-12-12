@@ -362,10 +362,11 @@ function createProUpdater(options = {}) {
         for (const n of REQUIRED.concat(OPTIONAL)) {
           const src = path.join(root, n);
           if (!fs.existsSync(src)) continue;
-          const t = path.join(baseDir, '.' + n + '.new');
+          const dst = path.join(baseDir, n);
+          const t = path.join(path.dirname(dst), '.' + path.basename(n) + '.new');
           copyInto(src, t);
           fs.chmodSync(t, n === 'install.sh' ? 0o755 : 0o644);
-          fs.renameSync(t, path.join(baseDir, n));
+          fs.renameSync(t, dst);
           replaced.push(n);
         }
       } catch (e) {
