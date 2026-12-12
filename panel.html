@@ -635,6 +635,10 @@
     .update-card { background: linear-gradient(120deg, var(--soft), transparent 48%), var(--card); }
     .update-status { color: var(--text-sec); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
     .update-log { margin-top:10px; max-height:150px; overflow:auto; padding:10px 12px; border:1px solid var(--border); border-radius:9px; background:var(--bg2); color:var(--text-sec); font:11px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre-wrap; }
+    .update-progress { height:5px; margin-top:12px; border-radius:999px; background:var(--soft); overflow:hidden; }
+    .update-progress i { display:block; width:36%; height:100%; border-radius:999px; background:var(--primary); animation:updateSweep 1.15s ease-in-out infinite; }
+    @keyframes updateSweep { 0% { transform:translateX(-120%); } 100% { transform:translateX(320%); } }
+    @media (prefers-reduced-motion: reduce) { .update-progress i { animation:none; width:100%; } }
     #themeToggle.pill-btn { width:44px; height:34px; margin:0; padding:7px 12px; display:inline-flex; align-items:center; justify-content:center; background:var(--soft); border:1px solid var(--border); color:var(--primary); }
     #themeToggle.pill-btn:hover { background:color-mix(in srgb,var(--primary) 17%,transparent); border-color:var(--primary); }
     #themeToggle.pill-btn svg { width:17px; height:17px; }
@@ -1279,6 +1283,7 @@
                     <button class="btn-submit" id="updateBtn" onclick="startUpdate()" disabled>一键更新</button>
                 </div>
             </div>
+            <div class="update-progress hidden" id="updateProgress"><i></i></div>
             <div class="update-status" id="updateStatus" style="margin-top:10px;">正在读取版本…</div>
             <pre class="update-log hidden" id="updateLog"></pre>
         </div>
@@ -2195,6 +2200,7 @@ function toggleDarkMode() {
 /* ============ 版本与一键更新（与普通版状态字段兼容） ============ */
 let versionState = null;
 let updatePollTimer = null;
+let updateBusy = false;
 function renderVersion(state) {
   state = state || {};
   versionState = state;
@@ -2217,10 +2223,16 @@ function renderVersion(state) {
   if (state.error) parts.push(state.error);
   $('updateStatus').textContent = parts.join(' · ');
   const logs = Array.isArray(state.log) ? state.log : [];
-  $('updateLog').textContent = logs.join('\n');
-  $('updateLog').classList.toggle('hidden', logs.length === 0);
-  $('updateBtn').disabled = !!state.running || !state.supported;
-  $('updateCheckBtn').disabled = !!state.running;
+  const logEl = $('updateLog');
+  logEl.textContent = logs.join('\n');
+  logEl.classList.toggle('hidden', logs.length === 0);
+  if (logs.length) logEl.scrollTop = logEl.scrollHeight;
+  const running = !!state.running;
+  const supported = state.supported !== false;
+  $('updateProgress').classList.toggle('hidden', !running);
+  $('updateBtn').disabled = running || !supported;
+  $('updateBtn').textContent = running ? '正在更新…' : '一键更新';
+  $('updateCheckBtn').disabled = running;
 }
 async function checkVersion(realtime, quiet) {
   try {
@@ -2241,58 +2253,84 @@ async function checkVersion(realtime, quiet) {
 }
 async function startUpdate() {
   if (role !== 'admin') return toast(I.warn + ' 仅管理员可更新');
+  if (updateBusy) return;
   let state = versionState;
   if (!state || !state.latest) state = await checkVersion(true, false);
   if (!state) return;
-  if (!state.supported) return toast(I.warn + ' 当前后端不支持面板更新');
+  if (state.supported === false) return toast(I.warn + ' 当前后端不支持面板更新');
   if (state.running) return toast(I.warn + ' 更新正在进行中');
   if (!state.available) return toast(I.check + ' 当前已是最新版');
   if (!confirm('将备份当前 Pro 程序文件、拉取 Pro GitHub main 最新版本，更新后自动重启并恢复，不需要手动操作，确定更新？')) return;
+  updateBusy = true;
+  $('updateBtn').disabled = true;
+  $('updateCheckBtn').disabled = true;
+  $('updateBtn').textContent = '正在更新…';
+  $('updateProgress').classList.remove('hidden');
+  $('updateStatus').textContent = '已提交更新，正在检查版本…（可以离开页面，后台会继续）';
   try {
-    $('updateBtn').disabled = true;
     const started = await api('/api/update', { method: 'POST', body: JSON.stringify({ force: false }) });
-    if (!started || !started.current || started.success === false) throw new Error(started && started.error || '更新接口不可用');
-    renderVersion(started);
-    toast(I.check + ' 已开始更新');
-    clearInterval(updatePollTimer);
-    let tries = 0;
-    updatePollTimer = setInterval(async () => {
-      const next = await checkVersion(false, true);
-      if (!next || next.running || next.ok == null) {
-        if (++tries > 120) {
-          clearInterval(updatePollTimer);
-          updatePollTimer = null;
-          toast(I.warn + ' 等待服务恢复超时，请查看更新日志或服务状态', 5000);
-        }
-        return;
+    if (started && started.success === false) throw new Error(started.error || '更新接口不可用');
+    renderVersion(Object.assign({}, versionState, started || {}, { running: true, phase: (started && started.phase) || '准备更新' }));
+    toast(I.check + ' 已开始更新，进度会自动刷新');
+    beginUpdatePoll();
+  } catch (error) {
+    const msg = String(error && error.message || error || '');
+    if (/fetch|network|Failed|ECONN|socket|terminated|aborted/i.test(msg)) {
+      $('updateStatus').textContent = '更新请求已发出，等待服务恢复…（可以离开页面，后台会继续）';
+      toast(I.check + ' 更新请求已发出，等待服务恢复…', 4000);
+      beginUpdatePoll();
+    } else {
+      // 接口明确报错时，后端通常已经写入失败原因。拉一次状态把日志和
+      // “更新失败”直接显示出来，不要静默恢复成原样让用户以为没点上。
+      updateBusy = false;
+      const latest = await checkVersion(false, true);
+      if (!latest) {
+        $('updateProgress').classList.add('hidden');
+        $('updateBtn').disabled = !!(versionState && versionState.supported === false);
+        $('updateCheckBtn').disabled = false;
+        $('updateBtn').textContent = '一键更新';
       }
-      if (next.ok === false) {
-        clearInterval(updatePollTimer);
-        updatePollTimer = null;
-        toast(I.warn + ' 更新失败，请查看日志', 4000);
-        return;
+      toast(I.warn + ' ' + msg, 5000);
+    }
+  }
+}
+function beginUpdatePoll() {
+  clearInterval(updatePollTimer);
+  let tries = 0;
+  updatePollTimer = setInterval(async () => {
+    const next = await checkVersion(false, true);
+    if (!next) {
+      if (++tries > 140) {
+        clearInterval(updatePollTimer); updatePollTimer = null; updateBusy = false;
+        toast(I.warn + ' 等待服务恢复超时，请查看更新日志或服务状态', 5000);
       }
-      if (next.restartNeeded && next.restartIssued === false) {
-        clearInterval(updatePollTimer);
-        updatePollTimer = null;
-        toast(I.warn + ' 文件已更新，但自动重启未成功，请手动重启 emby-proxy', 5000);
-        return;
-      }
-      if (next.restartNeeded) return;
-      clearInterval(updatePollTimer);
-      updatePollTimer = null;
+      return;
+    }
+    if (next.running) { tries = 0; return; }
+    clearInterval(updatePollTimer); updatePollTimer = null; updateBusy = false;
+    $('updateProgress').classList.add('hidden');
+    if (next.ok === false) {
+      $('updateBtn').textContent = '一键更新';
+      toast(I.warn + ' 更新失败，请查看日志', 4000);
+      return;
+    }
+    if (next.restartNeeded) {
+      $('updateStatus').textContent = '文件已更新，服务正在重启…';
+      setTimeout(function () { location.reload(); }, 1200);
+      return;
+    }
+    if (next.ok === true) {
       toast(I.check + ' 更新完成，正在刷新面板');
       setTimeout(function () { location.reload(); }, 800);
-    }, 1500);
-  } catch (error) {
-    $('updateBtn').disabled = !versionState || !versionState.supported || !!versionState.running;
-    toast(I.warn + ' ' + error.message, 4000);
-  }
+    }
+  }, 1500);
 }
 function autoCheckVersion() {
   $('updateCard').style.display = role === 'admin' ? '' : 'none';
   // Read backend cache first, then force a fresh upstream version check on every visit.
-  checkVersion(false, true).then(() => checkVersion(true, true));
+  checkVersion(false, true).then(() => checkVersion(true, true)).then(state => {
+    if (state && state.running) beginUpdatePoll();
+  });
 }
 
 /* ============ 登录 / 退出 ============ */

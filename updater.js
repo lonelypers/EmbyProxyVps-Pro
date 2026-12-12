@@ -187,6 +187,32 @@ function createProUpdater(options = {}) {
     return JSON.parse(JSON.stringify(Object.assign({}, state, { current: readVersion() })));
   }
 
+  // 上次更新进程被系统重启或强杀时，锁文件会残留。这里按 PID 判断：
+  // 进程已不在就清掉旧锁，避免用户下一次点更新直接 EEXIST。
+  function acquireLock() {
+    fs.mkdirSync(dataDir, { recursive: true });
+    try {
+      const fd = fs.openSync(lockFile, 'wx', 0o600);
+      fs.writeFileSync(fd, String(process.pid));
+      return fd;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      let stale = true;
+      try {
+        const pid = Number(fs.readFileSync(lockFile, 'utf8').trim());
+        if (pid > 1) {
+          try { process.kill(pid, 0); stale = false; }
+          catch (e) { if (e.code === 'EPERM') stale = false; }
+        }
+      } catch (_) { /* 锁内容损坏，按残留处理 */ }
+      if (!stale) throw new Error('更新正在运行');
+      try { fs.unlinkSync(lockFile); } catch (_) {}
+      const fd = fs.openSync(lockFile, 'wx', 0o600);
+      fs.writeFileSync(fd, String(process.pid));
+      return fd;
+    }
+  }
+
   async function buf(url, limit = max) {
     const headers = { 'User-Agent': 'emby-pro-updater' };
     if (process.env.GITHUB_TOKEN) headers.Authorization = 'Bearer ' + process.env.GITHUB_TOKEN;
@@ -299,7 +325,7 @@ function createProUpdater(options = {}) {
     const existed = new Set();
     try {
       fs.mkdirSync(dataDir, { recursive: true });
-      fd = fs.openSync(lockFile, 'wx', 0o600);
+      fd = acquireLock();
       save({ running: true, ok: null, phase: '检查版本', log: [], restartNeeded: false, restartIssued: false });
       await checkRunning();
       if (!state.available && !force) {
@@ -380,6 +406,11 @@ function createProUpdater(options = {}) {
 
   function start(force) {
     if (state.running || promise) throw Error('更新正在运行');
+    // 同步进入 running，面板请求返回时就能立刻显示进度，避免误以为没点上。
+    save({
+      running: true, ok: null, phase: '准备更新', startedAt: Date.now(),
+      log: [], restartNeeded: false, restartIssued: false
+    });
     promise = Promise.resolve().then(() => run(!!force));
     return Object.assign(snapshot(), { accepted: true });
   }
