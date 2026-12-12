@@ -327,8 +327,11 @@ function createProUpdater(options = {}) {
       fs.mkdirSync(dataDir, { recursive: true });
       fd = acquireLock();
       save({ running: true, ok: null, phase: '检查版本', log: [], restartNeeded: false, restartIssued: false });
+      log('开始更新，准备检查 GitHub 最新版本');
       await checkRunning();
+      log('目标版本 v' + (state.latest || '?'));
       if (!state.available && !force) {
+        log('当前已经是最新版');
         save({ running: false, ok: true, phase: '已是最新版' });
         return;
       }
@@ -336,11 +339,15 @@ function createProUpdater(options = {}) {
       // 新版本使用 SQLite 简表，不能再回退 JSON。升级时先把运行时准备好，
       // 否则重启后旧 Node 会直接起不来。
       await ensureNodeRuntime();
+      save({ phase: '下载代码' });
+      log('下载代码包');
 
       tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pro-update-'));
       const archive = path.join(tmp, 'src.tgz');
       fs.writeFileSync(archive, await buf(`https://codeload.github.com/${repo}/tar.gz/${state.latestCommit}`));
+      save({ phase: '校验代码' });
       validateProArchive(archive, state.latest);
+      log('代码包校验通过');
 
       const ext = path.join(tmp, 'ext');
       fs.mkdirSync(ext);
@@ -349,6 +356,8 @@ function createProUpdater(options = {}) {
 
       backup = path.join(dataDir, 'update-backup-' + new Date().toISOString().replace(/[-:]/g, '').slice(0, 15));
       fs.mkdirSync(backup, { mode: 0o700 });
+      save({ phase: '备份当前文件' });
+      log('备份当前文件到 ' + path.basename(backup));
       for (const n of REQUIRED.concat(OPTIONAL)) {
         const p = path.join(baseDir, n);
         if (fs.existsSync(p)) {
@@ -358,6 +367,8 @@ function createProUpdater(options = {}) {
       }
 
       const replaced = [];
+      save({ phase: '替换文件' });
+      log('替换程序文件');
       try {
         for (const n of REQUIRED.concat(OPTIONAL)) {
           const src = path.join(root, n);
@@ -382,10 +393,12 @@ function createProUpdater(options = {}) {
         running: false, ok: true, latest: state.latest, available: false,
         phase: '更新完成', restartNeeded: true, restartIssued: false
       });
+      log('文件已更新到 v' + (state.latest || readVersion()));
 
       if (options.onUpdated) {
         // 必须先记为已发出：重启回调可能在返回前就把当前进程杀掉。
         save({ restartIssued: true, phase: '正在自动重启' });
+        log('正在重启服务');
         let issued = false;
         try {
           issued = (await options.onUpdated(snapshot())) !== false;
